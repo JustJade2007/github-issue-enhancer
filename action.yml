@@ -52,6 +52,38 @@ inputs:
     description: 'Comma-separated labels that skip enhancement if already present'
     required: false
     default: ''
+  auto-issue-type:
+    description: 'Automatically classify and set GitHub Issue Type (true/false)'
+    required: false
+    default: 'false'
+  auto-priority:
+    description: 'Automatically classify and set Priority issue field (true/false)'
+    required: false
+    default: 'false'
+  auto-effort:
+    description: 'Automatically classify and set Effort issue field (true/false)'
+    required: false
+    default: 'false'
+  issue-types:
+    description: 'Comma-separated fallback issue types (e.g. Bug,Feature,Task)'
+    required: false
+    default: ''
+  priority-options:
+    description: 'Comma-separated fallback priority options (e.g. Urgent,High,Medium,Low)'
+    required: false
+    default: ''
+  effort-options:
+    description: 'Comma-separated fallback effort options (e.g. High,Medium,Low)'
+    required: false
+    default: ''
+  priority-field-name:
+    description: 'Name of the organization Priority issue field'
+    required: false
+    default: 'Priority'
+  effort-field-name:
+    description: 'Name of the organization Effort issue field'
+    required: false
+    default: 'Effort'
 
 runs:
   using: 'composite'
@@ -82,4 +114,12 @@ runs:
         ADD_LABELS: ${{ inputs.add-labels }}
         IGNORE_AUTHORS: ${{ inputs.ignore-authors }}
         IGNORE_LABELS: ${{ inputs.ignore-labels }}
+        AUTO_ISSUE_TYPE: ${{ inputs.auto-issue-type }}
+        AUTO_PRIORITY: ${{ inputs.auto-priority }}
+        AUTO_EFFORT: ${{ inputs.auto-effort }}
+        ISSUE_TYPES: ${{ inputs.issue-types }}
+        PRIORITY_OPTIONS: ${{ inputs.priority-options }}
+        EFFORT_OPTIONS: ${{ inputs.effort-options }}
+        PRIORITY_FIELD_NAME: ${{ inputs.priority-field-name }}
+        EFFORT_FIELD_NAME: ${{ inputs.effort-field-name }}
       run: node "${{ github.action_path }}/dist/index.mjs"

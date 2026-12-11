@@ -49,3 +49,18 @@ jobs:
           ignore-authors: 'dependabot[bot],renovate[bot]'
           # Comma-separated list of labels that skip enhancement if already present
           ignore-labels: 'no-enhance'
+
+          # --- Automatic Metadata (Issue Type, Priority & Effort) ---
+          # Automatically classify and set GitHub Issue Type (default: false)
+          auto-issue-type: 'false'
+          # Automatically classify and set Priority issue field (default: false)
+          auto-priority: 'false'
+          # Automatically classify and set Effort issue field (default: false)
+          auto-effort: 'false'
+          # Fallback allowed options if org metadata discovery is unavailable
+          # issue-types: 'Bug,Feature,Task'
+          # priority-options: 'Urgent,High,Medium,Low'
+          # effort-options: 'High,Medium,Low'
+          # Organization issue field names (defaults: Priority / Effort)
+          # priority-field-name: 'Priority'
+          # effort-field-name: 'Effort'

@@ -10,7 +10,15 @@ export const DEFAULT_CONFIG = {
   enhanceTitle: false,
   addLabels: [],
   ignoreAuthors: [],
-  ignoreLabels: []
+  ignoreLabels: [],
+  autoIssueType: false,
+  autoPriority: false,
+  autoEffort: false,
+  issueTypes: ["Bug", "Feature", "Task"],
+  priorityOptions: ["Urgent", "High", "Medium", "Low"],
+  effortOptions: ["High", "Medium", "Low"],
+  priorityFieldName: "Priority",
+  effortFieldName: "Effort"
 };
 
 /**
@@ -145,7 +153,67 @@ export function loadConfig(overrides = {}) {
         ? parseList(env.IGNORE_LABELS)
         : fileConfig.ignoreLabels !== undefined
         ? parseList(fileConfig.ignoreLabels)
-        : DEFAULT_CONFIG.ignoreLabels
+        : DEFAULT_CONFIG.ignoreLabels,
+    autoIssueType:
+      overrides.autoIssueType !== undefined
+        ? parseBoolean(overrides.autoIssueType, DEFAULT_CONFIG.autoIssueType)
+        : env.AUTO_ISSUE_TYPE !== undefined
+        ? parseBoolean(env.AUTO_ISSUE_TYPE, DEFAULT_CONFIG.autoIssueType)
+        : fileConfig.autoIssueType !== undefined
+        ? parseBoolean(fileConfig.autoIssueType, DEFAULT_CONFIG.autoIssueType)
+        : DEFAULT_CONFIG.autoIssueType,
+    autoPriority:
+      overrides.autoPriority !== undefined
+        ? parseBoolean(overrides.autoPriority, DEFAULT_CONFIG.autoPriority)
+        : env.AUTO_PRIORITY !== undefined
+        ? parseBoolean(env.AUTO_PRIORITY, DEFAULT_CONFIG.autoPriority)
+        : fileConfig.autoPriority !== undefined
+        ? parseBoolean(fileConfig.autoPriority, DEFAULT_CONFIG.autoPriority)
+        : DEFAULT_CONFIG.autoPriority,
+    autoEffort:
+      overrides.autoEffort !== undefined
+        ? parseBoolean(overrides.autoEffort, DEFAULT_CONFIG.autoEffort)
+        : env.AUTO_EFFORT !== undefined
+        ? parseBoolean(env.AUTO_EFFORT, DEFAULT_CONFIG.autoEffort)
+        : fileConfig.autoEffort !== undefined
+        ? parseBoolean(fileConfig.autoEffort, DEFAULT_CONFIG.autoEffort)
+        : DEFAULT_CONFIG.autoEffort,
+    issueTypes:
+      overrides.issueTypes !== undefined
+        ? parseList(overrides.issueTypes)
+        : env.ISSUE_TYPES !== undefined && env.ISSUE_TYPES !== ""
+        ? parseList(env.ISSUE_TYPES)
+        : fileConfig.issueTypes !== undefined
+        ? parseList(fileConfig.issueTypes)
+        : DEFAULT_CONFIG.issueTypes,
+    priorityOptions:
+      overrides.priorityOptions !== undefined
+        ? parseList(overrides.priorityOptions)
+        : env.PRIORITY_OPTIONS !== undefined && env.PRIORITY_OPTIONS !== ""
+        ? parseList(env.PRIORITY_OPTIONS)
+        : fileConfig.priorityOptions !== undefined
+        ? parseList(fileConfig.priorityOptions)
+        : DEFAULT_CONFIG.priorityOptions,
+    effortOptions:
+      overrides.effortOptions !== undefined
+        ? parseList(overrides.effortOptions)
+        : env.EFFORT_OPTIONS !== undefined && env.EFFORT_OPTIONS !== ""
+        ? parseList(env.EFFORT_OPTIONS)
+        : fileConfig.effortOptions !== undefined
+        ? parseList(fileConfig.effortOptions)
+        : DEFAULT_CONFIG.effortOptions,
+    priorityFieldName:
+      overrides.priorityFieldName !== undefined
+        ? overrides.priorityFieldName
+        : env.PRIORITY_FIELD_NAME !== undefined && env.PRIORITY_FIELD_NAME !== ""
+        ? env.PRIORITY_FIELD_NAME
+        : fileConfig.priorityFieldName || DEFAULT_CONFIG.priorityFieldName,
+    effortFieldName:
+      overrides.effortFieldName !== undefined
+        ? overrides.effortFieldName
+        : env.EFFORT_FIELD_NAME !== undefined && env.EFFORT_FIELD_NAME !== ""
+        ? env.EFFORT_FIELD_NAME
+        : fileConfig.effortFieldName || DEFAULT_CONFIG.effortFieldName
   };
 
   // Ensure temperature stays in valid range

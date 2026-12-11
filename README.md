@@ -5,7 +5,8 @@ An automated GitHub workflow and CLI utility powered by Google Gemini Flash Lite
 ## Features
 
 - **Strict Content Fidelity:** Reorganizes messy or shorthand descriptions into clean GitHub Flavored Markdown (Summary, Details, Context, Logs) while strictly preserving original technical boundaries and without inventing steps or solutions.
-- **Centralized Workflow Settings:** Fully customizable workflow settings section to easily toggle or populate optional features (comments, badges, original text dropdown, title enhancement, labels, bot ignore lists, and temperature).
+- **Centralized Workflow Settings:** Fully customizable workflow settings section to easily toggle or populate optional features (comments, badges, original text dropdown, title enhancement, labels, automatic Issue Type/Priority/Effort classification, bot ignore lists, and temperature).
+- **Automatic Issue Metadata (Type, Priority & Effort):** Optionally classifies and sets GitHub's native **Issue Type** and organization **Issue Fields** (such as **Priority** and **Effort**), automatically discovering allowed options from your organization when available.
 - **Automated Workflow:** Triggers immediately whenever an issue is opened (`issues: [opened]`).
 - **Two-Fold Enhancement:**
   1. Updates the issue body with structured markdown while preserving the raw text in an expandable `<details>` section for transparency.
@@ -78,6 +79,21 @@ jobs:
           ignore-authors: 'dependabot[bot],renovate[bot]'
           # Comma-separated list of labels that skip enhancement if already present
           ignore-labels: 'no-enhance'
+
+          # --- Automatic Metadata (Issue Type, Priority & Effort) ---
+          # Automatically classify and set GitHub Issue Type (default: false)
+          auto-issue-type: 'false'
+          # Automatically classify and set Priority issue field (default: false)
+          auto-priority: 'false'
+          # Automatically classify and set Effort issue field (default: false)
+          auto-effort: 'false'
+          # Fallback allowed options if org metadata discovery is unavailable
+          # issue-types: 'Bug,Feature,Task'
+          # priority-options: 'Urgent,High,Medium,Low'
+          # effort-options: 'High,Medium,Low'
+          # Organization issue field names (defaults: Priority / Effort)
+          # priority-field-name: 'Priority'
+          # effort-field-name: 'Effort'
 ```
 
 ### Step 2: Add Secret to the Target Repository
@@ -115,6 +131,14 @@ The table below outlines all available settings under `with:`:
 | `add-labels` | string | `''` | Comma-separated list of labels to automatically attach to formatted issues (e.g. `enhanced, triage`). |
 | `ignore-authors` | string | `''` | Comma-separated list of authors or bot usernames whose issues will not be enhanced (e.g. `dependabot[bot],renovate[bot]`). |
 | `ignore-labels` | string | `''` | Comma-separated list of labels that skip enhancement if present on the issue (e.g. `no-enhance, manual`). |
+| `auto-issue-type` | boolean / string | `'false'` | Automatically classify and set GitHub's native Issue Type (`Bug`, `Feature`, `Task`, etc.). |
+| `auto-priority` | boolean / string | `'false'` | Automatically classify and set the organization Priority issue field. |
+| `auto-effort` | boolean / string | `'false'` | Automatically classify and set the organization Effort issue field. |
+| `issue-types` | string | `''` | Comma-separated fallback issue types when org discovery is unavailable (defaults to `Bug,Feature,Task`). |
+| `priority-options` | string | `''` | Comma-separated fallback priority options when org discovery is unavailable (defaults to `Urgent,High,Medium,Low`). |
+| `effort-options` | string | `''` | Comma-separated fallback effort options when org discovery is unavailable (defaults to `High,Medium,Low`). |
+| `priority-field-name` | string | `'Priority'` | Name of the organization Priority issue field. |
+| `effort-field-name` | string | `'Effort'` | Name of the organization Effort issue field. |
 
 ### Optional Repository Configuration File
 
@@ -130,7 +154,15 @@ In addition to workflow `with:` inputs, settings can also be defined in a `.gith
   "enhanceTitle": false,
   "addLabels": ["enhanced"],
   "ignoreAuthors": ["dependabot[bot]", "renovate[bot]"],
-  "ignoreLabels": ["no-enhance"]
+  "ignoreLabels": ["no-enhance"],
+  "autoIssueType": false,
+  "autoPriority": false,
+  "autoEffort": false,
+  "issueTypes": ["Bug", "Feature", "Task"],
+  "priorityOptions": ["Urgent", "High", "Medium", "Low"],
+  "effortOptions": ["High", "Medium", "Low"],
+  "priorityFieldName": "Priority",
+  "effortFieldName": "Effort"
 }
 ```
 
@@ -162,7 +194,7 @@ github-issue-enhancer/
 ├── SECURITY.md                        # Security & secret management policy
 ├── README.md                          # Project documentation
 ├── run.bat                            # Windows launch & test script
-├── package.json                       # Node.js project manifest (v0.2.0)
+├── package.json                       # Node.js project manifest (v0.3.0)
 └── .gitignore                         # Ignored dependencies & secrets
 ```
 
@@ -188,7 +220,7 @@ npm start
 node src/index.js --test
 
 # Run with custom parameters & options
-node src/index.js --title "Bug on checkout" --body "cart button broken on mobile Safari" --enhance-title --no-badge
+node src/index.js --title "Bug on checkout" --body "cart button broken on mobile Safari" --enhance-title --no-badge --auto-issue-type --auto-priority --auto-effort
 ```
 
 ### Building Distribution

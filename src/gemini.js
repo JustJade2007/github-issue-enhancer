@@ -18,6 +18,69 @@ const DEFAULT_MODELS = [
 ].filter(Boolean);
 
 /**
+ * Matches a candidate string case-insensitively against a list of allowed values,
+ * returning the canonical casing from the allowed list or null if no match.
+ * @param {string|null|undefined} candidate
+ * @param {string[]} allowedValues
+ * @returns {string|null}
+ */
+function matchAllowedOption(candidate, allowedValues) {
+  if (!candidate || !Array.isArray(allowedValues) || allowedValues.length === 0) {
+    return null;
+  }
+  const normalized = String(candidate).trim().toLowerCase();
+  if (!normalized) return null;
+  const match = allowedValues.find((val) => val.trim().toLowerCase() === normalized);
+  return match ? match.trim() : null;
+}
+
+/**
+ * Parses a structured Gemini response containing optional header fields before BODY:.
+ * @param {string} rawText
+ * @param {object} config
+ * @returns {{ enhancedTitle: string|null, enhancedBody: string, issueType: string|null, priority: string|null, effort: string|null }}
+ */
+export function parseEnhancedResponse(rawText, config = {}) {
+  const {
+    enhanceTitle = false,
+    autoIssueType = false,
+    autoPriority = false,
+    autoEffort = false,
+    issueTypes = [],
+    priorityOptions = [],
+    effortOptions = []
+  } = config;
+
+  const bodyMatch = rawText.match(/(?:^|\r?\n)BODY:\s*\r?\n?([\s\S]+)$/i);
+  if (!bodyMatch) {
+    return {
+      enhancedTitle: null,
+      enhancedBody: rawText.trim(),
+      issueType: null,
+      priority: null,
+      effort: null
+    };
+  }
+
+  const headerSection = rawText.slice(0, bodyMatch.index);
+  const enhancedBody = bodyMatch[1].trim();
+
+  const extractField = (label) => {
+    const regex = new RegExp(`^${label}:\\s*(.+)$`, "im");
+    const m = headerSection.match(regex);
+    return m ? m[1].trim() : null;
+  };
+
+  return {
+    enhancedTitle: enhanceTitle ? extractField("TITLE") : null,
+    enhancedBody,
+    issueType: autoIssueType ? matchAllowedOption(extractField("ISSUE_TYPE"), issueTypes) : null,
+    priority: autoPriority ? matchAllowedOption(extractField("PRIORITY"), priorityOptions) : null,
+    effort: autoEffort ? matchAllowedOption(extractField("EFFORT"), effortOptions) : null
+  };
+}
+
+/**
  * Rewords and formats an issue using Gemini Flash Lite without adding new content.
  * @param {string} title - The issue title
  * @param {string} body - The raw issue body
@@ -26,7 +89,13 @@ const DEFAULT_MODELS = [
  * @param {number} [options.temperature] - Temperature (0.0 - 1.0)
  * @param {string} [options.customInstruction] - Custom guidelines
  * @param {boolean} [options.enhanceTitle] - Whether to reword title
- * @returns {Promise<{ enhancedTitle: string|null, enhancedBody: string, modelUsed: string }>}
+ * @param {boolean} [options.autoIssueType] - Whether to classify issue type
+ * @param {boolean} [options.autoPriority] - Whether to classify priority
+ * @param {boolean} [options.autoEffort] - Whether to classify effort
+ * @param {string[]} [options.issueTypes] - Allowed issue types
+ * @param {string[]} [options.priorityOptions] - Allowed priority options
+ * @param {string[]} [options.effortOptions] - Allowed effort options
+ * @returns {Promise<{ enhancedTitle: string|null, enhancedBody: string, issueType: string|null, priority: string|null, effort: string|null, modelUsed: string }>}
  */
 export async function enhanceIssue(title, body, options = {}) {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -42,6 +111,14 @@ export async function enhanceIssue(title, body, options = {}) {
       ? options.temperature
       : 0.2;
   const enhanceTitle = Boolean(options.enhanceTitle);
+  const autoIssueType = Boolean(options.autoIssueType);
+  const autoPriority = Boolean(options.autoPriority);
+  const autoEffort = Boolean(options.autoEffort);
+  const issueTypes = Array.isArray(options.issueTypes) ? options.issueTypes : [];
+  const priorityOptions = Array.isArray(options.priorityOptions) ? options.priorityOptions : [];
+  const effortOptions = Array.isArray(options.effortOptions) ? options.effortOptions : [];
+
+  const needsHeaderBlock = enhanceTitle || autoIssueType || autoPriority || autoEffort;
 
   let systemInstruction = SYSTEM_INSTRUCTION;
   if (customInstruction.trim()) {
@@ -49,13 +126,36 @@ export async function enhanceIssue(title, body, options = {}) {
   }
 
   let prompt = "";
-  if (enhanceTitle) {
-    prompt = `Please reword and format the following GitHub issue for clarity, readability, and structure. Clarify both the title and the body without adding any new facts, assumptions, reproduction steps, or content that was not in the original issue.
+  if (needsHeaderBlock) {
+    const formatLines = [];
+    if (enhanceTitle) {
+      formatLines.push("TITLE: <rewritten clear, concise, and professional issue title>");
+    }
+    if (autoIssueType && issueTypes.length > 0) {
+      formatLines.push(`ISSUE_TYPE: <exact value from: ${issueTypes.join(", ")}>`);
+    }
+    if (autoPriority && priorityOptions.length > 0) {
+      formatLines.push(`PRIORITY: <exact value from: ${priorityOptions.join(", ")}>`);
+    }
+    if (autoEffort && effortOptions.length > 0) {
+      formatLines.push(`EFFORT: <exact value from: ${effortOptions.join(", ")}>`);
+    }
+    formatLines.push("BODY:", "<rewritten markdown issue description>");
+
+    const tasks = [];
+    if (enhanceTitle) tasks.push("clarify the title");
+    if (autoIssueType || autoPriority || autoEffort) {
+      tasks.push(
+        "classify the requested metadata fields (issue type, priority, effort) strictly based on the provided issue title and description using ONLY the exact allowed values"
+      );
+    }
+
+    prompt = `Please reword and format the following GitHub issue for clarity, readability, and structure${
+      tasks.length > 0 ? `, and ${tasks.join(" and ")}` : ""
+    }. Do not add any new facts, assumptions, reproduction steps, or content to the issue body that was not in the original issue.
 
 Return your response strictly in the following format:
-TITLE: <rewritten clear, concise, and professional issue title>
-BODY:
-<rewritten markdown issue description>
+${formatLines.join("\n")}
 
 Issue Title: ${title || "(No title provided)"}
 
@@ -87,20 +187,28 @@ ${body || "(No description provided)"}`;
         const rawText = response.text.trim();
         console.log(`[Gemini] Successfully formatted issue using model: ${model}`);
 
-        if (enhanceTitle) {
-          const match = rawText.match(/^TITLE:\s*(.+?)(?:\r?\n)+BODY:\s*([\s\S]+)$/i);
-          if (match) {
-            return {
-              enhancedTitle: match[1].trim(),
-              enhancedBody: match[2].trim(),
-              modelUsed: model
-            };
-          }
+        if (needsHeaderBlock) {
+          const parsed = parseEnhancedResponse(rawText, {
+            enhanceTitle,
+            autoIssueType,
+            autoPriority,
+            autoEffort,
+            issueTypes,
+            priorityOptions,
+            effortOptions
+          });
+          return {
+            ...parsed,
+            modelUsed: model
+          };
         }
 
         return {
           enhancedTitle: null,
           enhancedBody: rawText,
+          issueType: null,
+          priority: null,
+          effort: null,
           modelUsed: model
         };
       }

@@ -3,7 +3,7 @@ import fs from "fs";
 import readline from "readline";
 import { loadConfig, parseBoolean, parseList } from "./config.js";
 import { enhanceIssue } from "./gemini.js";
-import { isAlreadyEnhanced, updateGitHubIssue } from "./github.js";
+import { fetchOrgIssueMetadata, isAlreadyEnhanced, updateGitHubIssue } from "./github.js";
 
 function parseArgs() {
   const args = process.argv.slice(2);
@@ -30,6 +30,18 @@ function parseArgs() {
       parsed.addBadge = false;
     } else if (arg === "--add-labels" && i + 1 < args.length) {
       parsed.addLabels = args[++i];
+    } else if (arg === "--auto-issue-type") {
+      parsed.autoIssueType = true;
+    } else if (arg === "--auto-priority") {
+      parsed.autoPriority = true;
+    } else if (arg === "--auto-effort") {
+      parsed.autoEffort = true;
+    } else if (arg === "--issue-types" && i + 1 < args.length) {
+      parsed.issueTypes = args[++i];
+    } else if (arg === "--priority-options" && i + 1 < args.length) {
+      parsed.priorityOptions = args[++i];
+    } else if (arg === "--effort-options" && i + 1 < args.length) {
+      parsed.effortOptions = args[++i];
     } else if (arg === "--test") {
       parsed.test = true;
     } else if (arg === "--help" || arg === "-h") {
@@ -69,6 +81,12 @@ Options:
   --no-original                Disable appending original submission block
   --no-badge                   Disable [!NOTE] header callout badge
   --add-labels <labels>        Comma-separated labels to apply
+  --auto-issue-type            Automatically classify and display issue type
+  --auto-priority              Automatically classify and display priority
+  --auto-effort                Automatically classify and display effort
+  --issue-types <list>         Comma-separated allowed issue types
+  --priority-options <list>    Comma-separated allowed priority options
+  --effort-options <list>      Comma-separated allowed effort options
   --test                       Run with a simulated issue
   --help, -h                   Show help information
     `);
@@ -101,18 +119,36 @@ Options:
 
   console.log(`\nEnhancing issue with Gemini (Model: ${config.geminiModel}, Temp: ${config.temperature})...\n`);
   try {
-    const { enhancedTitle, enhancedBody, modelUsed } = await enhanceIssue(title, body, {
+    const { enhancedTitle, enhancedBody, issueType, priority, effort, modelUsed } = await enhanceIssue(title, body, {
       model: config.geminiModel,
       temperature: config.temperature,
       customInstruction: config.customInstruction,
-      enhanceTitle: config.enhanceTitle
+      enhanceTitle: config.enhanceTitle,
+      autoIssueType: config.autoIssueType,
+      autoPriority: config.autoPriority,
+      autoEffort: config.autoEffort,
+      issueTypes: config.issueTypes,
+      priorityOptions: config.priorityOptions,
+      effortOptions: config.effortOptions
     });
 
     console.log("==========================================");
     console.log(`  ENHANCED ISSUE (Model: ${modelUsed})`);
     console.log("==========================================");
     if (enhancedTitle) {
-      console.log(`\nEnhanced Title: ${enhancedTitle}\n`);
+      console.log(`\nEnhanced Title: ${enhancedTitle}`);
+    }
+    if (issueType) {
+      console.log(`Issue Type: ${issueType}`);
+    }
+    if (priority) {
+      console.log(`Priority: ${priority}`);
+    }
+    if (effort) {
+      console.log(`Effort: ${effort}`);
+    }
+    if (enhancedTitle || issueType || priority || effort) {
+      console.log("");
     }
 
     if (config.addBadge) {
@@ -217,11 +253,41 @@ async function runGitHubAction() {
   }
 
   console.log(`[GitHub Action] Processing issue #${issueNumber}: "${title}"`);
-  const { enhancedTitle, enhancedBody, modelUsed } = await enhanceIssue(title, body, {
+
+  let resolvedIssueTypes = config.issueTypes;
+  let resolvedPriorityOptions = config.priorityOptions;
+  let resolvedEffortOptions = config.effortOptions;
+  let orgIssueFields = null;
+
+  if (config.autoIssueType || config.autoPriority || config.autoEffort) {
+    const orgMeta = await fetchOrgIssueMetadata(process.env.GITHUB_TOKEN, repository);
+    if (orgMeta.issueTypes && orgMeta.issueTypes.length > 0) {
+      resolvedIssueTypes = orgMeta.issueTypes;
+    }
+    if (orgMeta.issueFields && orgMeta.issueFields.length > 0) {
+      orgIssueFields = orgMeta.issueFields;
+      const findFieldOptions = (fieldName) => {
+        const field = orgMeta.issueFields.find(
+          (f) => f.name.toLowerCase() === String(fieldName).trim().toLowerCase()
+        );
+        return field && field.options && field.options.length > 0 ? field.options : null;
+      };
+      resolvedPriorityOptions = findFieldOptions(config.priorityFieldName) || resolvedPriorityOptions;
+      resolvedEffortOptions = findFieldOptions(config.effortFieldName) || resolvedEffortOptions;
+    }
+  }
+
+  const { enhancedTitle, enhancedBody, issueType, priority, effort, modelUsed } = await enhanceIssue(title, body, {
     model: config.geminiModel,
     temperature: config.temperature,
     customInstruction: config.customInstruction,
-    enhanceTitle: config.enhanceTitle
+    enhanceTitle: config.enhanceTitle,
+    autoIssueType: config.autoIssueType,
+    autoPriority: config.autoPriority,
+    autoEffort: config.autoEffort,
+    issueTypes: resolvedIssueTypes,
+    priorityOptions: resolvedPriorityOptions,
+    effortOptions: resolvedEffortOptions
   });
 
   await updateGitHubIssue({
@@ -232,12 +298,21 @@ async function runGitHubAction() {
     enhancedTitle,
     originalBody: body,
     enhancedBody,
+    issueType,
+    priority,
+    effort,
     modelUsed,
     options: {
       postComment: config.postComment,
       preserveOriginal: config.preserveOriginal,
       addBadge: config.addBadge,
-      addLabels: config.addLabels
+      addLabels: config.addLabels,
+      autoIssueType: config.autoIssueType,
+      autoPriority: config.autoPriority,
+      autoEffort: config.autoEffort,
+      priorityFieldName: config.priorityFieldName,
+      effortFieldName: config.effortFieldName,
+      orgIssueFields
     }
   });
 

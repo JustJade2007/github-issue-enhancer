@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.3.0] - 2026-12-11
+
+### Added
+- **Automatic Issue Type, Priority & Effort Classification:**
+  - Added `auto-issue-type`, `auto-priority`, and `auto-effort` configuration options (via `action.yml`, workflow inputs, `.github/issue-enhancer.json`, environment variables, and CLI flags `--auto-issue-type`, `--auto-priority`, `--auto-effort`).
+  - Added organization metadata discovery (`fetchOrgIssueMetadata` in `src/github.js`) to automatically fetch enabled organization Issue Types (`GET /orgs/{org}/issue-types`) and Issue Fields (`GET /orgs/{org}/issue-fields`) with graceful fallback to configurable `issue-types`, `priority-options`, and `effort-options` lists.
+  - Updated Gemini prompt & structured response parser (`src/gemini.js`) to classify enabled metadata fields strictly against allowed options without adding unmentioned facts to the issue body.
+  - Updated GitHub issue updater (`src/github.js`) to apply Issue Type via `PATCH /repos/{owner}/{repo}/issues/{issue_number}` and Priority/Effort via `POST /repos/{owner}/{repo}/issues/{issue_number}/issue-field-values`, and report applied metadata in the summary comment.
+  - Added configurable `priority-field-name` and `effort-field-name` inputs to support custom organization field names.
+
 ## [0.2.1] - 2026-09-27
 
 ### Changed

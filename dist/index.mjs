@@ -22922,7 +22922,15 @@ var DEFAULT_CONFIG = {
   enhanceTitle: false,
   addLabels: [],
   ignoreAuthors: [],
-  ignoreLabels: []
+  ignoreLabels: [],
+  autoIssueType: false,
+  autoPriority: false,
+  autoEffort: false,
+  issueTypes: ["Bug", "Feature", "Task"],
+  priorityOptions: ["Urgent", "High", "Medium", "Low"],
+  effortOptions: ["High", "Medium", "Low"],
+  priorityFieldName: "Priority",
+  effortFieldName: "Effort"
 };
 function parseBoolean(val, defaultValue = true) {
   if (val === void 0 || val === null || val === "") return defaultValue;
@@ -22966,7 +22974,15 @@ function loadConfig(overrides = {}) {
     enhanceTitle: overrides.enhanceTitle !== void 0 ? parseBoolean(overrides.enhanceTitle, DEFAULT_CONFIG.enhanceTitle) : env2.ENHANCE_TITLE !== void 0 ? parseBoolean(env2.ENHANCE_TITLE, DEFAULT_CONFIG.enhanceTitle) : fileConfig.enhanceTitle !== void 0 ? parseBoolean(fileConfig.enhanceTitle, DEFAULT_CONFIG.enhanceTitle) : DEFAULT_CONFIG.enhanceTitle,
     addLabels: overrides.addLabels !== void 0 ? parseList(overrides.addLabels) : env2.ADD_LABELS !== void 0 ? parseList(env2.ADD_LABELS) : fileConfig.addLabels !== void 0 ? parseList(fileConfig.addLabels) : DEFAULT_CONFIG.addLabels,
     ignoreAuthors: overrides.ignoreAuthors !== void 0 ? parseList(overrides.ignoreAuthors) : env2.IGNORE_AUTHORS !== void 0 ? parseList(env2.IGNORE_AUTHORS) : fileConfig.ignoreAuthors !== void 0 ? parseList(fileConfig.ignoreAuthors) : DEFAULT_CONFIG.ignoreAuthors,
-    ignoreLabels: overrides.ignoreLabels !== void 0 ? parseList(overrides.ignoreLabels) : env2.IGNORE_LABELS !== void 0 ? parseList(env2.IGNORE_LABELS) : fileConfig.ignoreLabels !== void 0 ? parseList(fileConfig.ignoreLabels) : DEFAULT_CONFIG.ignoreLabels
+    ignoreLabels: overrides.ignoreLabels !== void 0 ? parseList(overrides.ignoreLabels) : env2.IGNORE_LABELS !== void 0 ? parseList(env2.IGNORE_LABELS) : fileConfig.ignoreLabels !== void 0 ? parseList(fileConfig.ignoreLabels) : DEFAULT_CONFIG.ignoreLabels,
+    autoIssueType: overrides.autoIssueType !== void 0 ? parseBoolean(overrides.autoIssueType, DEFAULT_CONFIG.autoIssueType) : env2.AUTO_ISSUE_TYPE !== void 0 ? parseBoolean(env2.AUTO_ISSUE_TYPE, DEFAULT_CONFIG.autoIssueType) : fileConfig.autoIssueType !== void 0 ? parseBoolean(fileConfig.autoIssueType, DEFAULT_CONFIG.autoIssueType) : DEFAULT_CONFIG.autoIssueType,
+    autoPriority: overrides.autoPriority !== void 0 ? parseBoolean(overrides.autoPriority, DEFAULT_CONFIG.autoPriority) : env2.AUTO_PRIORITY !== void 0 ? parseBoolean(env2.AUTO_PRIORITY, DEFAULT_CONFIG.autoPriority) : fileConfig.autoPriority !== void 0 ? parseBoolean(fileConfig.autoPriority, DEFAULT_CONFIG.autoPriority) : DEFAULT_CONFIG.autoPriority,
+    autoEffort: overrides.autoEffort !== void 0 ? parseBoolean(overrides.autoEffort, DEFAULT_CONFIG.autoEffort) : env2.AUTO_EFFORT !== void 0 ? parseBoolean(env2.AUTO_EFFORT, DEFAULT_CONFIG.autoEffort) : fileConfig.autoEffort !== void 0 ? parseBoolean(fileConfig.autoEffort, DEFAULT_CONFIG.autoEffort) : DEFAULT_CONFIG.autoEffort,
+    issueTypes: overrides.issueTypes !== void 0 ? parseList(overrides.issueTypes) : env2.ISSUE_TYPES !== void 0 && env2.ISSUE_TYPES !== "" ? parseList(env2.ISSUE_TYPES) : fileConfig.issueTypes !== void 0 ? parseList(fileConfig.issueTypes) : DEFAULT_CONFIG.issueTypes,
+    priorityOptions: overrides.priorityOptions !== void 0 ? parseList(overrides.priorityOptions) : env2.PRIORITY_OPTIONS !== void 0 && env2.PRIORITY_OPTIONS !== "" ? parseList(env2.PRIORITY_OPTIONS) : fileConfig.priorityOptions !== void 0 ? parseList(fileConfig.priorityOptions) : DEFAULT_CONFIG.priorityOptions,
+    effortOptions: overrides.effortOptions !== void 0 ? parseList(overrides.effortOptions) : env2.EFFORT_OPTIONS !== void 0 && env2.EFFORT_OPTIONS !== "" ? parseList(env2.EFFORT_OPTIONS) : fileConfig.effortOptions !== void 0 ? parseList(fileConfig.effortOptions) : DEFAULT_CONFIG.effortOptions,
+    priorityFieldName: overrides.priorityFieldName !== void 0 ? overrides.priorityFieldName : env2.PRIORITY_FIELD_NAME !== void 0 && env2.PRIORITY_FIELD_NAME !== "" ? env2.PRIORITY_FIELD_NAME : fileConfig.priorityFieldName || DEFAULT_CONFIG.priorityFieldName,
+    effortFieldName: overrides.effortFieldName !== void 0 ? overrides.effortFieldName : env2.EFFORT_FIELD_NAME !== void 0 && env2.EFFORT_FIELD_NAME !== "" ? env2.EFFORT_FIELD_NAME : fileConfig.effortFieldName || DEFAULT_CONFIG.effortFieldName
   };
   if (isNaN(config.temperature) || config.temperature < 0 || config.temperature > 1) {
     config.temperature = DEFAULT_CONFIG.temperature;
@@ -46376,6 +46392,50 @@ var DEFAULT_MODELS = [
   "gemini-3.1-flash-lite",
   "gemini-3.1-flash-lite-preview"
 ].filter(Boolean);
+function matchAllowedOption(candidate, allowedValues) {
+  if (!candidate || !Array.isArray(allowedValues) || allowedValues.length === 0) {
+    return null;
+  }
+  const normalized = String(candidate).trim().toLowerCase();
+  if (!normalized) return null;
+  const match2 = allowedValues.find((val) => val.trim().toLowerCase() === normalized);
+  return match2 ? match2.trim() : null;
+}
+function parseEnhancedResponse(rawText, config = {}) {
+  const {
+    enhanceTitle = false,
+    autoIssueType = false,
+    autoPriority = false,
+    autoEffort = false,
+    issueTypes = [],
+    priorityOptions = [],
+    effortOptions = []
+  } = config;
+  const bodyMatch = rawText.match(/(?:^|\r?\n)BODY:\s*\r?\n?([\s\S]+)$/i);
+  if (!bodyMatch) {
+    return {
+      enhancedTitle: null,
+      enhancedBody: rawText.trim(),
+      issueType: null,
+      priority: null,
+      effort: null
+    };
+  }
+  const headerSection = rawText.slice(0, bodyMatch.index);
+  const enhancedBody = bodyMatch[1].trim();
+  const extractField = (label) => {
+    const regex = new RegExp(`^${label}:\\s*(.+)$`, "im");
+    const m2 = headerSection.match(regex);
+    return m2 ? m2[1].trim() : null;
+  };
+  return {
+    enhancedTitle: enhanceTitle ? extractField("TITLE") : null,
+    enhancedBody,
+    issueType: autoIssueType ? matchAllowedOption(extractField("ISSUE_TYPE"), issueTypes) : null,
+    priority: autoPriority ? matchAllowedOption(extractField("PRIORITY"), priorityOptions) : null,
+    effort: autoEffort ? matchAllowedOption(extractField("EFFORT"), effortOptions) : null
+  };
+}
 async function enhanceIssue(title, body, options = {}) {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
@@ -46385,6 +46445,13 @@ async function enhanceIssue(title, body, options = {}) {
   const customInstruction = options.customInstruction || "";
   const temperature = typeof options.temperature === "number" && !isNaN(options.temperature) ? options.temperature : 0.2;
   const enhanceTitle = Boolean(options.enhanceTitle);
+  const autoIssueType = Boolean(options.autoIssueType);
+  const autoPriority = Boolean(options.autoPriority);
+  const autoEffort = Boolean(options.autoEffort);
+  const issueTypes = Array.isArray(options.issueTypes) ? options.issueTypes : [];
+  const priorityOptions = Array.isArray(options.priorityOptions) ? options.priorityOptions : [];
+  const effortOptions = Array.isArray(options.effortOptions) ? options.effortOptions : [];
+  const needsHeaderBlock = enhanceTitle || autoIssueType || autoPriority || autoEffort;
   let systemInstruction = SYSTEM_INSTRUCTION;
   if (customInstruction.trim()) {
     systemInstruction += `
@@ -46393,13 +46460,32 @@ ADDITIONAL USER GUIDELINES:
 ${customInstruction.trim()}`;
   }
   let prompt = "";
-  if (enhanceTitle) {
-    prompt = `Please reword and format the following GitHub issue for clarity, readability, and structure. Clarify both the title and the body without adding any new facts, assumptions, reproduction steps, or content that was not in the original issue.
+  if (needsHeaderBlock) {
+    const formatLines = [];
+    if (enhanceTitle) {
+      formatLines.push("TITLE: <rewritten clear, concise, and professional issue title>");
+    }
+    if (autoIssueType && issueTypes.length > 0) {
+      formatLines.push(`ISSUE_TYPE: <exact value from: ${issueTypes.join(", ")}>`);
+    }
+    if (autoPriority && priorityOptions.length > 0) {
+      formatLines.push(`PRIORITY: <exact value from: ${priorityOptions.join(", ")}>`);
+    }
+    if (autoEffort && effortOptions.length > 0) {
+      formatLines.push(`EFFORT: <exact value from: ${effortOptions.join(", ")}>`);
+    }
+    formatLines.push("BODY:", "<rewritten markdown issue description>");
+    const tasks = [];
+    if (enhanceTitle) tasks.push("clarify the title");
+    if (autoIssueType || autoPriority || autoEffort) {
+      tasks.push(
+        "classify the requested metadata fields (issue type, priority, effort) strictly based on the provided issue title and description using ONLY the exact allowed values"
+      );
+    }
+    prompt = `Please reword and format the following GitHub issue for clarity, readability, and structure${tasks.length > 0 ? `, and ${tasks.join(" and ")}` : ""}. Do not add any new facts, assumptions, reproduction steps, or content to the issue body that was not in the original issue.
 
 Return your response strictly in the following format:
-TITLE: <rewritten clear, concise, and professional issue title>
-BODY:
-<rewritten markdown issue description>
+${formatLines.join("\n")}
 
 Issue Title: ${title || "(No title provided)"}
 
@@ -46431,19 +46517,27 @@ ${body || "(No description provided)"}`;
       if (response && response.text) {
         const rawText = response.text.trim();
         console.log(`[Gemini] Successfully formatted issue using model: ${model}`);
-        if (enhanceTitle) {
-          const match2 = rawText.match(/^TITLE:\s*(.+?)(?:\r?\n)+BODY:\s*([\s\S]+)$/i);
-          if (match2) {
-            return {
-              enhancedTitle: match2[1].trim(),
-              enhancedBody: match2[2].trim(),
-              modelUsed: model
-            };
-          }
+        if (needsHeaderBlock) {
+          const parsed = parseEnhancedResponse(rawText, {
+            enhanceTitle,
+            autoIssueType,
+            autoPriority,
+            autoEffort,
+            issueTypes,
+            priorityOptions,
+            effortOptions
+          });
+          return {
+            ...parsed,
+            modelUsed: model
+          };
         }
         return {
           enhancedTitle: null,
           enhancedBody: rawText,
+          issueType: null,
+          priority: null,
+          effort: null,
           modelUsed: model
         };
       }
@@ -50008,6 +50102,44 @@ function isAlreadyEnhanced(body) {
   if (!body) return false;
   return body.includes(ENHANCED_MARKER);
 }
+async function fetchOrgIssueMetadata(token, repository) {
+  if (!token || !repository || !repository.includes("/")) {
+    return { issueTypes: null, issueFields: null };
+  }
+  const [org] = repository.split("/");
+  const octokit = new Octokit2({ auth: token });
+  let issueTypes = null;
+  let issueFields = null;
+  try {
+    const { data } = await octokit.request("GET /orgs/{org}/issue-types", { org });
+    if (Array.isArray(data)) {
+      const enabledTypes = data.filter((item) => item && item.is_enabled !== false && item.name).map((item) => item.name.trim());
+      if (enabledTypes.length > 0) {
+        issueTypes = enabledTypes;
+        console.log(`[GitHub] Discovered org issue types for ${org}: ${issueTypes.join(", ")}`);
+      }
+    }
+  } catch (err) {
+    console.log(`[GitHub] Could not fetch org issue types for ${org} (${err.status || err.message}); using configured defaults.`);
+  }
+  try {
+    const { data } = await octokit.request("GET /orgs/{org}/issue-fields", { org });
+    if (Array.isArray(data)) {
+      issueFields = data.filter((field) => field && field.id && field.name).map((field) => ({
+        id: field.id,
+        name: field.name.trim(),
+        dataType: field.data_type || "single_select",
+        options: Array.isArray(field.options) ? field.options.map((opt) => typeof opt === "string" ? opt : opt?.name).filter(Boolean) : []
+      }));
+      if (issueFields.length > 0) {
+        console.log(`[GitHub] Discovered ${issueFields.length} org issue field(s) for ${org}.`);
+      }
+    }
+  } catch (err) {
+    console.log(`[GitHub] Could not fetch org issue fields for ${org} (${err.status || err.message}); field updates may be skipped.`);
+  }
+  return { issueTypes, issueFields };
+}
 async function updateGitHubIssue({
   token,
   repository,
@@ -50016,6 +50148,9 @@ async function updateGitHubIssue({
   enhancedTitle,
   originalBody,
   enhancedBody,
+  issueType = null,
+  priority = null,
+  effort = null,
   modelUsed,
   options = {}
 }) {
@@ -50034,7 +50169,13 @@ async function updateGitHubIssue({
     postComment = true,
     preserveOriginal = true,
     addBadge = true,
-    addLabels = []
+    addLabels = [],
+    autoIssueType = false,
+    autoPriority = false,
+    autoEffort = false,
+    priorityFieldName = "Priority",
+    effortFieldName = "Effort",
+    orgIssueFields = null
   } = options;
   const octokit = new Octokit2({ auth: token });
   const bodyParts = [ENHANCED_MARKER];
@@ -50087,6 +50228,67 @@ async function updateGitHubIssue({
       console.warn(`[GitHub] Warning: Failed to apply labels to issue #${num}:`, lblErr.message);
     }
   }
+  let appliedIssueType = null;
+  let appliedPriority = null;
+  let appliedEffort = null;
+  if (autoIssueType && issueType) {
+    try {
+      console.log(`[GitHub] Setting issue type on #${num} to "${issueType}"...`);
+      await octokit.request("PATCH /repos/{owner}/{repo}/issues/{issue_number}", {
+        owner,
+        repo,
+        issue_number: num,
+        type: issueType
+      });
+      appliedIssueType = issueType;
+      console.log(`[GitHub] Successfully set issue type on #${num} to "${issueType}".`);
+    } catch (typeErr) {
+      console.warn(`[GitHub] Warning: Failed to set issue type "${issueType}" on #${num}:`, typeErr.message);
+    }
+  }
+  const shouldSetPriority = Boolean(autoPriority && priority);
+  const shouldSetEffort = Boolean(autoEffort && effort);
+  if (shouldSetPriority || shouldSetEffort) {
+    try {
+      const fieldsList = Array.isArray(orgIssueFields) ? orgIssueFields : [];
+      const findField = (targetName) => fieldsList.find((f3) => f3.name.toLowerCase() === String(targetName).trim().toLowerCase());
+      const issueFieldValues = [];
+      let pendingPriority = null;
+      let pendingEffort = null;
+      if (shouldSetPriority) {
+        const priorityField = findField(priorityFieldName);
+        if (priorityField) {
+          issueFieldValues.push({ field_id: priorityField.id, value: priority });
+          pendingPriority = priority;
+        } else {
+          console.warn(`[GitHub] Warning: Could not find org issue field named "${priorityFieldName}" for priority.`);
+        }
+      }
+      if (shouldSetEffort) {
+        const effortField = findField(effortFieldName);
+        if (effortField) {
+          issueFieldValues.push({ field_id: effortField.id, value: effort });
+          pendingEffort = effort;
+        } else {
+          console.warn(`[GitHub] Warning: Could not find org issue field named "${effortFieldName}" for effort.`);
+        }
+      }
+      if (issueFieldValues.length > 0) {
+        console.log(`[GitHub] Updating issue field values on #${num}...`);
+        await octokit.request("POST /repos/{owner}/{repo}/issues/{issue_number}/issue-field-values", {
+          owner,
+          repo,
+          issue_number: num,
+          issue_field_values: issueFieldValues
+        });
+        appliedPriority = pendingPriority;
+        appliedEffort = pendingEffort;
+        console.log(`[GitHub] Successfully updated issue field values on #${num}.`);
+      }
+    } catch (fieldErr) {
+      console.warn(`[GitHub] Warning: Failed to update issue field values on #${num}:`, fieldErr.message);
+    }
+  }
   if (postComment) {
     const commentLines = [
       "> [!NOTE]",
@@ -50098,6 +50300,15 @@ async function updateGitHubIssue({
     ];
     if (hasTitleUpdate) {
       commentLines.push(`- **Title Clarified:** "${originalTitle}" \u2192 "${enhancedTitle}"`);
+    }
+    if (appliedIssueType) {
+      commentLines.push(`- **Issue Type:** \`${appliedIssueType}\``);
+    }
+    if (appliedPriority) {
+      commentLines.push(`- **Priority:** \`${appliedPriority}\``);
+    }
+    if (appliedEffort) {
+      commentLines.push(`- **Effort:** \`${appliedEffort}\``);
     }
     if (preserveOriginal) {
       commentLines.push("- **Original Content:** Preserved and accessible via the collapsible dropdown in the description above.");
@@ -50142,6 +50353,18 @@ function parseArgs() {
       parsed.addBadge = false;
     } else if (arg === "--add-labels" && i2 + 1 < args.length) {
       parsed.addLabels = args[++i2];
+    } else if (arg === "--auto-issue-type") {
+      parsed.autoIssueType = true;
+    } else if (arg === "--auto-priority") {
+      parsed.autoPriority = true;
+    } else if (arg === "--auto-effort") {
+      parsed.autoEffort = true;
+    } else if (arg === "--issue-types" && i2 + 1 < args.length) {
+      parsed.issueTypes = args[++i2];
+    } else if (arg === "--priority-options" && i2 + 1 < args.length) {
+      parsed.priorityOptions = args[++i2];
+    } else if (arg === "--effort-options" && i2 + 1 < args.length) {
+      parsed.effortOptions = args[++i2];
     } else if (arg === "--test") {
       parsed.test = true;
     } else if (arg === "--help" || arg === "-h") {
@@ -50179,6 +50402,12 @@ Options:
   --no-original                Disable appending original submission block
   --no-badge                   Disable [!NOTE] header callout badge
   --add-labels <labels>        Comma-separated labels to apply
+  --auto-issue-type            Automatically classify and display issue type
+  --auto-priority              Automatically classify and display priority
+  --auto-effort                Automatically classify and display effort
+  --issue-types <list>         Comma-separated allowed issue types
+  --priority-options <list>    Comma-separated allowed priority options
+  --effort-options <list>      Comma-separated allowed effort options
   --test                       Run with a simulated issue
   --help, -h                   Show help information
     `);
@@ -50208,19 +50437,36 @@ Options:
 Enhancing issue with Gemini (Model: ${config.geminiModel}, Temp: ${config.temperature})...
 `);
   try {
-    const { enhancedTitle, enhancedBody, modelUsed } = await enhanceIssue(title, body, {
+    const { enhancedTitle, enhancedBody, issueType, priority, effort, modelUsed } = await enhanceIssue(title, body, {
       model: config.geminiModel,
       temperature: config.temperature,
       customInstruction: config.customInstruction,
-      enhanceTitle: config.enhanceTitle
+      enhanceTitle: config.enhanceTitle,
+      autoIssueType: config.autoIssueType,
+      autoPriority: config.autoPriority,
+      autoEffort: config.autoEffort,
+      issueTypes: config.issueTypes,
+      priorityOptions: config.priorityOptions,
+      effortOptions: config.effortOptions
     });
     console.log("==========================================");
     console.log(`  ENHANCED ISSUE (Model: ${modelUsed})`);
     console.log("==========================================");
     if (enhancedTitle) {
       console.log(`
-Enhanced Title: ${enhancedTitle}
-`);
+Enhanced Title: ${enhancedTitle}`);
+    }
+    if (issueType) {
+      console.log(`Issue Type: ${issueType}`);
+    }
+    if (priority) {
+      console.log(`Priority: ${priority}`);
+    }
+    if (effort) {
+      console.log(`Effort: ${effort}`);
+    }
+    if (enhancedTitle || issueType || priority || effort) {
+      console.log("");
     }
     if (config.addBadge) {
       console.log("> [!NOTE]\n> **Issue Formatted with Gemini Flash Lite**\n");
@@ -50306,11 +50552,38 @@ async function runGitHubAction() {
     return;
   }
   console.log(`[GitHub Action] Processing issue #${issueNumber}: "${title}"`);
-  const { enhancedTitle, enhancedBody, modelUsed } = await enhanceIssue(title, body, {
+  let resolvedIssueTypes = config.issueTypes;
+  let resolvedPriorityOptions = config.priorityOptions;
+  let resolvedEffortOptions = config.effortOptions;
+  let orgIssueFields = null;
+  if (config.autoIssueType || config.autoPriority || config.autoEffort) {
+    const orgMeta = await fetchOrgIssueMetadata(process.env.GITHUB_TOKEN, repository);
+    if (orgMeta.issueTypes && orgMeta.issueTypes.length > 0) {
+      resolvedIssueTypes = orgMeta.issueTypes;
+    }
+    if (orgMeta.issueFields && orgMeta.issueFields.length > 0) {
+      orgIssueFields = orgMeta.issueFields;
+      const findFieldOptions = (fieldName) => {
+        const field = orgMeta.issueFields.find(
+          (f3) => f3.name.toLowerCase() === String(fieldName).trim().toLowerCase()
+        );
+        return field && field.options && field.options.length > 0 ? field.options : null;
+      };
+      resolvedPriorityOptions = findFieldOptions(config.priorityFieldName) || resolvedPriorityOptions;
+      resolvedEffortOptions = findFieldOptions(config.effortFieldName) || resolvedEffortOptions;
+    }
+  }
+  const { enhancedTitle, enhancedBody, issueType, priority, effort, modelUsed } = await enhanceIssue(title, body, {
     model: config.geminiModel,
     temperature: config.temperature,
     customInstruction: config.customInstruction,
-    enhanceTitle: config.enhanceTitle
+    enhanceTitle: config.enhanceTitle,
+    autoIssueType: config.autoIssueType,
+    autoPriority: config.autoPriority,
+    autoEffort: config.autoEffort,
+    issueTypes: resolvedIssueTypes,
+    priorityOptions: resolvedPriorityOptions,
+    effortOptions: resolvedEffortOptions
   });
   await updateGitHubIssue({
     token: process.env.GITHUB_TOKEN,
@@ -50320,12 +50593,21 @@ async function runGitHubAction() {
     enhancedTitle,
     originalBody: body,
     enhancedBody,
+    issueType,
+    priority,
+    effort,
     modelUsed,
     options: {
       postComment: config.postComment,
       preserveOriginal: config.preserveOriginal,
       addBadge: config.addBadge,
-      addLabels: config.addLabels
+      addLabels: config.addLabels,
+      autoIssueType: config.autoIssueType,
+      autoPriority: config.autoPriority,
+      autoEffort: config.autoEffort,
+      priorityFieldName: config.priorityFieldName,
+      effortFieldName: config.effortFieldName,
+      orgIssueFields
     }
   });
   console.log(`[GitHub Action] Completed enhancement for issue #${issueNumber}.`);
